@@ -1,0 +1,381 @@
+{% extends 'monitoring/base.html' %}
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title">Dashboard</h1>
+    <div class="d-flex gap-2">
+        <button class="btn btn-outline-custom" onclick="simulateReading()">
+            <i class="bi bi-lightning-charge me-2"></i>Simulate Reading
+        </button>
+        <button class="btn btn-primary-custom" onclick="refreshDashboard()">
+            <i class="bi bi-arrow-clockwise me-2"></i>Refresh
+        </button>
+    </div>
+</div>
+
+<!-- Sensor Stats Row -->
+<div class="row g-4 mb-4">
+    <div class="col-md-6 col-lg">
+        <div class="stat-card">
+            <div class="stat-icon temp">
+                <i class="bi bi-thermometer-half"></i>
+            </div>
+            <div class="stat-value" id="temp-value">
+                {% if latest_readings.temperature %}
+                    {{ latest_readings.temperature.value|floatformat:1 }}°C
+                {% else %}
+                    --
+                {% endif %}
+            </div>
+            <div class="stat-label">Temperature</div>
+        </div>
+    </div>
+    <div class="col-md-6 col-lg">
+        <div class="stat-card">
+            <div class="stat-icon humidity">
+                <i class="bi bi-droplet-half"></i>
+            </div>
+            <div class="stat-value" id="humidity-value">
+                {% if latest_readings.humidity %}
+                    {{ latest_readings.humidity.value|floatformat:1 }}%
+                {% else %}
+                    --
+                {% endif %}
+            </div>
+            <div class="stat-label">Humidity</div>
+        </div>
+    </div>
+    <div class="col-md-6 col-lg">
+        <div class="stat-card">
+            <div class="stat-icon soil">
+                <i class="bi bi-moisture"></i>
+            </div>
+            <div class="stat-value" id="soil-value">
+                {% if latest_readings.soil_moisture %}
+                    {{ latest_readings.soil_moisture.value|floatformat:1 }}%
+                {% else %}
+                    --
+                {% endif %}
+            </div>
+            <div class="stat-label">Soil Moisture</div>
+        </div>
+    </div>
+    <div class="col-md-6 col-lg">
+        <div class="stat-card">
+            <div class="stat-icon air">
+                <i class="bi bi-wind"></i>
+            </div>
+            <div class="stat-value" id="air-value">
+                {% if latest_readings.air_quality %}
+                    {{ latest_readings.air_quality.value|floatformat:0 }}
+                {% else %}
+                    --
+                {% endif %}
+            </div>
+            <div class="stat-label">Air Quality (VOC)</div>
+        </div>
+    </div>
+    <div class="col-md-6 col-lg">
+        <div class="stat-card">
+            <div class="stat-icon light">
+                <i class="bi bi-sun"></i>
+            </div>
+            <div class="stat-value" id="light-value">
+                {% if latest_readings.light_intensity %}
+                    {{ latest_readings.light_intensity.value|floatformat:0 }}
+                {% else %}
+                    --
+                {% endif %}
+            </div>
+            <div class="stat-label">Light (lux)</div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Chart -->
+    <div class="col-lg-8">
+        <div class="chart-container">
+            <div class="chart-header">
+                <h3 class="chart-title">Environmental Trends (24h)</h3>
+                <select class="form-select form-select-sm" style="width: auto; background: var(--bg-card-hover); border-color: var(--border-color); color: var(--text-primary);" id="metric-select" onchange="updateChart()">
+                    <option value="temperature">Temperature</option>
+                    <option value="humidity">Humidity</option>
+                    <option value="soil_moisture">Soil Moisture</option>
+                    <option value="air_quality">Air Quality</option>
+                    <option value="light_intensity">Light Intensity</option>
+                </select>
+            </div>
+            <canvas id="mainChart" height="300"></canvas>
+        </div>
+    </div>
+    
+    <!-- Actuator Controls -->
+    <div class="col-lg-4">
+        <div class="chart-container">
+            <div class="chart-header">
+                <h3 class="chart-title">Actuator Controls</h3>
+            </div>
+            <div class="d-flex flex-column gap-3" id="actuator-controls">
+                {% for actuator in actuators %}
+                <div class="actuator-card">
+                    <div class="actuator-info">
+                        <div class="actuator-icon">
+                            {% if actuator.actuator_type == 'IRRIGATION' %}
+                                <i class="bi bi-droplet" style="color: var(--accent-blue);"></i>
+                            {% elif actuator.actuator_type == 'VENTILATION' %}
+                                <i class="bi bi-fan" style="color: var(--accent-purple);"></i>
+                            {% elif actuator.actuator_type == 'LIGHTING' %}
+                                <i class="bi bi-lightbulb" style="color: var(--accent-yellow);"></i>
+                            {% elif actuator.actuator_type == 'HEATER' %}
+                                <i class="bi bi-fire" style="color: var(--accent-red);"></i>
+                            {% else %}
+                                <i class="bi bi-gear" style="color: var(--accent-green);"></i>
+                            {% endif %}
+                        </div>
+                        <div>
+                            <div class="actuator-name">{{ actuator.name }}</div>
+                            <div class="actuator-status">{{ actuator.get_mode_display }} • {{ actuator.power_level }}%</div>
+                        </div>
+                    </div>
+                    <label class="toggle-switch">
+                        <input type="checkbox" {% if actuator.is_active %}checked{% endif %} onchange="toggleActuator({{ actuator.id }}, this.checked)">
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                {% empty %}
+                <p class="text-secondary text-center">No actuators configured</p>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- System Stats & Alerts Row -->
+<div class="row g-4 mt-2">
+    <!-- System Stats -->
+    <div class="col-lg-4">
+        <div class="chart-container">
+            <h3 class="chart-title mb-3">System Status</h3>
+            <div class="row g-3">
+                <div class="col-6">
+                    <div class="p-3 rounded" style="background: var(--bg-card-hover);">
+                        <div class="text-secondary small mb-1">Active Sensors</div>
+                        <div class="h4 mb-0">{{ active_sensors }}/{{ total_sensors }}</div>
+                    </div>
+                </div>
+                <div class="col-6">
+                    <div class="p-3 rounded" style="background: var(--bg-card-hover);">
+                        <div class="text-secondary small mb-1">Active Actuators</div>
+                        <div class="h4 mb-0">{{ active_actuators }}/{{ total_actuators }}</div>
+                    </div>
+                </div>
+                <div class="col-6">
+                    <div class="p-3 rounded" style="background: var(--bg-card-hover);">
+                        <div class="text-secondary small mb-1">Readings Today</div>
+                        <div class="h4 mb-0">{{ readings_today }}</div>
+                    </div>
+                </div>
+                <div class="col-6">
+                    <div class="p-3 rounded" style="background: var(--bg-card-hover);">
+                        <div class="text-secondary small mb-1">Active Alerts</div>
+                        <div class="h4 mb-0 {% if unacknowledged_alerts > 0 %}text-warning{% endif %}">{{ unacknowledged_alerts }}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Recent Alerts -->
+    <div class="col-lg-8">
+        <div class="chart-container">
+            <div class="chart-header">
+                <h3 class="chart-title">Recent Alerts</h3>
+                <a href="{% url 'alerts' %}" class="btn btn-outline-custom btn-sm">View All</a>
+            </div>
+            <div id="alerts-container">
+                {% for alert in recent_alerts %}
+                <div class="alert-item">
+                    <div class="alert-icon {% if alert.severity == 'CRITICAL' %}critical{% elif alert.severity == 'WARNING' %}warning{% else %}info{% endif %}">
+                        <i class="bi bi-{% if alert.severity == 'CRITICAL' %}exclamation-triangle{% elif alert.severity == 'WARNING' %}exclamation-circle{% else %}info-circle{% endif %}"></i>
+                    </div>
+                    <div class="alert-content">
+                        <div class="alert-title">{{ alert.title }}</div>
+                        <div class="alert-message">{{ alert.message }}</div>
+                    </div>
+                    <div class="alert-time">{{ alert.created_at|timesince }} ago</div>
+                </div>
+                {% empty %}
+                <p class="text-secondary text-center py-4">No active alerts</p>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let mainChart;
+
+// Initialize chart
+document.addEventListener('DOMContentLoaded', function() {
+    initChart();
+    updateChart();
+    
+    // Auto-refresh every 30 seconds
+    setInterval(refreshDashboard, 30000);
+});
+
+function initChart() {
+    const ctx = document.getElementById('mainChart').getContext('2d');
+    mainChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: [],
+            datasets: [{
+                label: 'Value',
+                data: [],
+                borderColor: '#10b981',
+                backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                fill: true,
+                tension: 0.4,
+                pointRadius: 2,
+                pointHoverRadius: 6
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    display: false
+                }
+            },
+            scales: {
+                x: {
+                    grid: {
+                        color: 'rgba(255, 255, 255, 0.05)'
+                    },
+                    ticks: {
+                        color: '#94a3b8',
+                        maxTicksLimit: 8
+                    }
+                },
+                y: {
+                    grid: {
+                        color: 'rgba(255, 255, 255, 0.05)'
+                    },
+                    ticks: {
+                        color: '#94a3b8'
+                    }
+                }
+            },
+            interaction: {
+                intersect: false,
+                mode: 'index'
+            }
+        }
+    });
+}
+
+function updateChart() {
+    const metric = document.getElementById('metric-select').value;
+    
+    // Color mapping for different metrics
+    const colors = {
+        temperature: '#ef4444',
+        humidity: '#3b82f6',
+        soil_moisture: '#8b5cf6',
+        air_quality: '#f59e0b',
+        light_intensity: '#10b981'
+    };
+    
+    fetch(`/api/chart/?metric=${metric}&hours=24`)
+        .then(response => response.json())
+        .then(data => {
+            const labels = data.map(d => {
+                const date = new Date(d.timestamp);
+                return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+            });
+            const values = data.map(d => d.value);
+            
+            mainChart.data.labels = labels;
+            mainChart.data.datasets[0].data = values;
+            mainChart.data.datasets[0].borderColor = colors[metric];
+            mainChart.data.datasets[0].backgroundColor = colors[metric] + '20';
+            mainChart.update();
+        });
+}
+
+function refreshDashboard() {
+    fetch('/api/stats/')
+        .then(response => response.json())
+        .then(data => {
+            // Update sensor values
+            if (data.latest_readings.temperature) {
+                document.getElementById('temp-value').textContent = data.latest_readings.temperature.value.toFixed(1) + '°C';
+            }
+            if (data.latest_readings.humidity) {
+                document.getElementById('humidity-value').textContent = data.latest_readings.humidity.value.toFixed(1) + '%';
+            }
+            if (data.latest_readings.soil_moisture) {
+                document.getElementById('soil-value').textContent = data.latest_readings.soil_moisture.value.toFixed(1) + '%';
+            }
+            if (data.latest_readings.air_quality) {
+                document.getElementById('air-value').textContent = Math.round(data.latest_readings.air_quality.value);
+            }
+            if (data.latest_readings.light_intensity) {
+                document.getElementById('light-value').textContent = Math.round(data.latest_readings.light_intensity.value);
+            }
+        });
+    
+    updateChart();
+}
+
+function toggleActuator(actuatorId, turnOn) {
+    fetch(`/api/actuators/${actuatorId}/control/`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': getCookie('csrftoken')
+        },
+        body: JSON.stringify({ action: turnOn ? 'ON' : 'OFF' })
+    })
+    .then(response => response.json())
+    .then(data => {
+        console.log('Actuator updated:', data);
+    });
+}
+
+function simulateReading() {
+    fetch('/api/simulate/', {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': getCookie('csrftoken')
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        console.log('Simulated reading:', data);
+        refreshDashboard();
+    });
+}
+
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const cookie = cookies[i].trim();
+            if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+</script>
+{% endblock %}

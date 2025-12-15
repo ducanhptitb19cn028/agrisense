@@ -1,0 +1,256 @@
+{% extends 'monitoring/base.html' %}
+{% block title %}Automation Rules{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title">Automation Rules</h1>
+    <button class="btn btn-primary-custom" data-bs-toggle="modal" data-bs-target="#addRuleModal">
+        <i class="bi bi-plus-lg me-2"></i>Add Rule
+    </button>
+</div>
+
+<div class="row g-4">
+    {% for rule in rules %}
+    <div class="col-md-6">
+        <div class="stat-card">
+            <div class="d-flex justify-content-between align-items-start mb-3">
+                <div>
+                    <h5 class="mb-1">{{ rule.name }}</h5>
+                    <small class="text-secondary">{{ rule.description|default:"No description" }}</small>
+                </div>
+                <label class="toggle-switch">
+                    <input type="checkbox" {% if rule.is_enabled %}checked{% endif %} 
+                           onchange="toggleRule({{ rule.id }})">
+                    <span class="toggle-slider"></span>
+                </label>
+            </div>
+            
+            <div class="p-3 rounded mb-3" style="background: var(--bg-card-hover);">
+                <div class="text-secondary small mb-2">CONDITION</div>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge" style="background: var(--accent-blue);">{{ rule.get_metric_display }}</span>
+                    <span>{{ rule.get_operator_display }}</span>
+                    <span class="badge" style="background: var(--accent-purple);">{{ rule.threshold }}</span>
+                </div>
+            </div>
+            
+            <div class="p-3 rounded mb-3" style="background: var(--bg-card-hover);">
+                <div class="text-secondary small mb-2">ACTION</div>
+                <div class="d-flex align-items-center gap-2">
+                    <span>Turn</span>
+                    <span class="badge" style="background: {% if rule.action_turn_on %}var(--accent-green){% else %}var(--accent-red){% endif %};">
+                        {% if rule.action_turn_on %}ON{% else %}OFF{% endif %}
+                    </span>
+                    <span class="badge" style="background: var(--border-color);">{{ rule.actuator.name }}</span>
+                    <span class="text-secondary">at {{ rule.power_level }}%</span>
+                </div>
+            </div>
+            
+            <div class="d-flex justify-content-between align-items-center">
+                <small class="text-secondary">
+                    Cooldown: {{ rule.cooldown_minutes }} min
+                    {% if rule.last_triggered %}
+                    • Last: {{ rule.last_triggered|timesince }} ago
+                    {% endif %}
+                </small>
+                <button class="btn btn-outline-custom btn-sm" onclick="deleteRule({{ rule.id }})">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+    {% empty %}
+    <div class="col-12">
+        <div class="chart-container text-center py-5">
+            <i class="bi bi-lightning display-1 text-secondary mb-3"></i>
+            <h4>No Automation Rules</h4>
+            <p class="text-secondary">Create rules to automatically control actuators based on sensor readings.</p>
+            <button class="btn btn-primary-custom" data-bs-toggle="modal" data-bs-target="#addRuleModal">
+                <i class="bi bi-plus-lg me-2"></i>Add Rule
+            </button>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Add Rule Modal -->
+<div class="modal fade" id="addRuleModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content" style="background: var(--bg-card); border: 1px solid var(--border-color);">
+            <div class="modal-header border-0">
+                <h5 class="modal-title">Create Automation Rule</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="addRuleForm">
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Rule Name</label>
+                            <input type="text" class="form-control" name="name" required
+                                   style="background: var(--bg-card-hover); border-color: var(--border-color); color: var(--text-primary);"
+                                   placeholder="e.g., Auto Irrigation">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Description (Optional)</label>
+                            <input type="text" class="form-control" name="description"
+                                   style="background: var(--bg-card-hover); border-color: var(--border-color); color: var(--text-primary);"
+                                   placeholder="e.g., Start irrigation when soil is dry">
+                        </div>
+                    </div>
+                    
+                    <h6 class="text-secondary mb-3">Condition</h6>
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Metric</label>
+                            <select class="form-select" name="metric" required
+                                    style="background: var(--bg-card-hover); border-color: var(--border-color); color: var(--text-primary);">
+                                <option value="temperature">Temperature</option>
+                                <option value="humidity">Humidity</option>
+                                <option value="soil_moisture">Soil Moisture</option>
+                                <option value="air_quality">Air Quality</option>
+                                <option value="light_intensity">Light Intensity</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Operator</label>
+                            <select class="form-select" name="operator" required
+                                    style="background: var(--bg-card-hover); border-color: var(--border-color); color: var(--text-primary);">
+                                <option value="GT">Greater than</option>
+                                <option value="LT">Less than</option>
+                                <option value="GTE">Greater or equal</option>
+                                <option value="LTE">Less or equal</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Threshold</label>
+                            <input type="number" step="0.1" class="form-control" name="threshold" required
+                                   style="background: var(--bg-card-hover); border-color: var(--border-color); color: var(--text-primary);"
+                                   placeholder="e.g., 30">
+                        </div>
+                    </div>
+                    
+                    <h6 class="text-secondary mb-3">Action</h6>
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Actuator</label>
+                            <select class="form-select" name="actuator" required id="actuator-select"
+                                    style="background: var(--bg-card-hover); border-color: var(--border-color); color: var(--text-primary);">
+                                <!-- Populated via JS -->
+                            </select>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Action</label>
+                            <select class="form-select" name="action_turn_on" required
+                                    style="background: var(--bg-card-hover); border-color: var(--border-color); color: var(--text-primary);">
+                                <option value="true">Turn ON</option>
+                                <option value="false">Turn OFF</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">Power Level (%)</label>
+                            <input type="number" min="0" max="100" class="form-control" name="power_level" value="100"
+                                   style="background: var(--bg-card-hover); border-color: var(--border-color); color: var(--text-primary);">
+                        </div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Cooldown (minutes)</label>
+                        <input type="number" min="1" class="form-control" name="cooldown_minutes" value="5"
+                               style="background: var(--bg-card-hover); border-color: var(--border-color); color: var(--text-primary); max-width: 150px;">
+                        <small class="text-secondary">Minimum time between rule triggers</small>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-outline-custom" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary-custom" onclick="addRule()">Create Rule</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Load actuators for dropdown
+document.addEventListener('DOMContentLoaded', function() {
+    fetch('/api/actuators/')
+        .then(response => response.json())
+        .then(data => {
+            const select = document.getElementById('actuator-select');
+            data.forEach(actuator => {
+                const option = document.createElement('option');
+                option.value = actuator.id;
+                option.textContent = actuator.name;
+                select.appendChild(option);
+            });
+        });
+});
+
+function toggleRule(id) {
+    fetch(`/api/rules/${id}/toggle/`, {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': getCookie('csrftoken')
+        }
+    })
+    .then(() => location.reload());
+}
+
+function addRule() {
+    const form = document.getElementById('addRuleForm');
+    const formData = new FormData(form);
+    const data = {
+        name: formData.get('name'),
+        description: formData.get('description'),
+        metric: formData.get('metric'),
+        operator: formData.get('operator'),
+        threshold: parseFloat(formData.get('threshold')),
+        actuator: parseInt(formData.get('actuator')),
+        action_turn_on: formData.get('action_turn_on') === 'true',
+        power_level: parseInt(formData.get('power_level')),
+        cooldown_minutes: parseInt(formData.get('cooldown_minutes'))
+    };
+    
+    fetch('/api/rules/', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': getCookie('csrftoken')
+        },
+        body: JSON.stringify(data)
+    })
+    .then(response => response.json())
+    .then(data => {
+        location.reload();
+    });
+}
+
+function deleteRule(id) {
+    if (confirm('Are you sure you want to delete this rule?')) {
+        fetch(`/api/rules/${id}/`, {
+            method: 'DELETE',
+            headers: {
+                'X-CSRFToken': getCookie('csrftoken')
+            }
+        })
+        .then(() => location.reload());
+    }
+}
+
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const cookie = cookies[i].trim();
+            if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+</script>
+{% endblock %}

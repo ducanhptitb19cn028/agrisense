@@ -1,0 +1,187 @@
+{% extends 'monitoring/base.html' %}
+{% block title %}Analytics{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title">Analytics</h1>
+    <div class="d-flex gap-2">
+        <select class="form-select" style="width: auto; background: var(--bg-card); border-color: var(--border-color); color: var(--text-primary);" id="time-range" onchange="updateAllCharts()">
+            <option value="6">Last 6 Hours</option>
+            <option value="24" selected>Last 24 Hours</option>
+            <option value="48">Last 48 Hours</option>
+            <option value="168">Last 7 Days</option>
+        </select>
+    </div>
+</div>
+
+<!-- Summary Stats -->
+<div class="row g-4 mb-4" id="summary-stats">
+    <div class="col-md-3">
+        <div class="stat-card">
+            <div class="text-secondary small mb-1">Avg Temperature</div>
+            <div class="h3 mb-0" id="avg-temp">--°C</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card">
+            <div class="text-secondary small mb-1">Avg Humidity</div>
+            <div class="h3 mb-0" id="avg-humidity">--%</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card">
+            <div class="text-secondary small mb-1">Avg Soil Moisture</div>
+            <div class="h3 mb-0" id="avg-soil">--%</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card">
+            <div class="text-secondary small mb-1">Total Readings</div>
+            <div class="h3 mb-0" id="total-readings">--</div>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Row 1 -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-6">
+        <div class="chart-container">
+            <h3 class="chart-title mb-3">Temperature Trends</h3>
+            <canvas id="tempChart" height="250"></canvas>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="chart-container">
+            <h3 class="chart-title mb-3">Humidity Trends</h3>
+            <canvas id="humidityChart" height="250"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Row 2 -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-6">
+        <div class="chart-container">
+            <h3 class="chart-title mb-3">Soil Moisture Trends</h3>
+            <canvas id="soilChart" height="250"></canvas>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="chart-container">
+            <h3 class="chart-title mb-3">Light Intensity Trends</h3>
+            <canvas id="lightChart" height="250"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- Air Quality Chart -->
+<div class="row g-4">
+    <div class="col-12">
+        <div class="chart-container">
+            <h3 class="chart-title mb-3">Air Quality (VOC Index)</h3>
+            <canvas id="airChart" height="200"></canvas>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let charts = {};
+
+document.addEventListener('DOMContentLoaded', function() {
+    initCharts();
+    updateAllCharts();
+    loadSummary();
+});
+
+function initCharts() {
+    const chartConfig = {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+            x: {
+                grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                ticks: { color: '#94a3b8', maxTicksLimit: 8 }
+            },
+            y: {
+                grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                ticks: { color: '#94a3b8' }
+            }
+        },
+        interaction: { intersect: false, mode: 'index' }
+    };
+    
+    charts.temp = new Chart(document.getElementById('tempChart').getContext('2d'), {
+        type: 'line',
+        data: { labels: [], datasets: [{ label: 'Temperature', data: [], borderColor: '#ef4444', backgroundColor: 'rgba(239, 68, 68, 0.1)', fill: true, tension: 0.4 }] },
+        options: chartConfig
+    });
+    
+    charts.humidity = new Chart(document.getElementById('humidityChart').getContext('2d'), {
+        type: 'line',
+        data: { labels: [], datasets: [{ label: 'Humidity', data: [], borderColor: '#3b82f6', backgroundColor: 'rgba(59, 130, 246, 0.1)', fill: true, tension: 0.4 }] },
+        options: chartConfig
+    });
+    
+    charts.soil = new Chart(document.getElementById('soilChart').getContext('2d'), {
+        type: 'line',
+        data: { labels: [], datasets: [{ label: 'Soil Moisture', data: [], borderColor: '#8b5cf6', backgroundColor: 'rgba(139, 92, 246, 0.1)', fill: true, tension: 0.4 }] },
+        options: chartConfig
+    });
+    
+    charts.light = new Chart(document.getElementById('lightChart').getContext('2d'), {
+        type: 'line',
+        data: { labels: [], datasets: [{ label: 'Light', data: [], borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', fill: true, tension: 0.4 }] },
+        options: chartConfig
+    });
+    
+    charts.air = new Chart(document.getElementById('airChart').getContext('2d'), {
+        type: 'line',
+        data: { labels: [], datasets: [{ label: 'Air Quality', data: [], borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.1)', fill: true, tension: 0.4 }] },
+        options: chartConfig
+    });
+}
+
+function updateAllCharts() {
+    const hours = document.getElementById('time-range').value;
+    
+    updateChart('temperature', charts.temp, hours);
+    updateChart('humidity', charts.humidity, hours);
+    updateChart('soil_moisture', charts.soil, hours);
+    updateChart('light_intensity', charts.light, hours);
+    updateChart('air_quality', charts.air, hours);
+    loadSummary();
+}
+
+function updateChart(metric, chart, hours) {
+    fetch(`/api/chart/?metric=${metric}&hours=${hours}`)
+        .then(response => response.json())
+        .then(data => {
+            const labels = data.map(d => {
+                const date = new Date(d.timestamp);
+                return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+            });
+            const values = data.map(d => d.value);
+            
+            chart.data.labels = labels;
+            chart.data.datasets[0].data = values;
+            chart.update();
+        });
+}
+
+function loadSummary() {
+    const hours = document.getElementById('time-range').value;
+    
+    fetch(`/api/summary/?hours=${hours}`)
+        .then(response => response.json())
+        .then(data => {
+            document.getElementById('avg-temp').textContent = data.avg_temp ? data.avg_temp.toFixed(1) + '°C' : '--';
+            document.getElementById('avg-humidity').textContent = data.avg_humidity ? data.avg_humidity.toFixed(1) + '%' : '--';
+            document.getElementById('avg-soil').textContent = data.avg_soil_moisture ? data.avg_soil_moisture.toFixed(1) + '%' : '--';
+            document.getElementById('total-readings').textContent = data.total_readings || 0;
+        });
+}
+</script>
+{% endblock %}
